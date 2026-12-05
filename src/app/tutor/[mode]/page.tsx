@@ -18,11 +18,14 @@ import {
 } from "lucide-react";
 import { ModeIcon } from "@/components/ModeIcon";
 import { SessionSummaryModal } from "@/components/SessionSummaryModal";
-import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
 import {
   useSpeechSynthesis,
   type SpeechRate,
 } from "@/hooks/useSpeechSynthesis";
+import {
+  useVoiceRecorder,
+  type RecordedAudioPayload,
+} from "@/hooks/useVoiceRecorder";
 import {
   saveMistakeItem,
   saveVocabItem,
@@ -58,27 +61,50 @@ function makeId(): string {
 }
 
 function VoiceWaveform({
-  active,
-  color = "blue",
+  isRecording,
+  isSpeaking,
+  audioLevel,
 }: {
-  active: boolean;
-  color?: "blue" | "white";
+  isRecording: boolean;
+  isSpeaking: boolean;
+  audioLevel: number;
 }) {
-  const heights = ["h-3", "h-5", "h-8", "h-5", "h-3"];
+  const baseMultipliers = [0.55, 0.85, 1.15, 0.85, 0.55];
   const delays = ["0ms", "140ms", "280ms", "140ms", "0ms"];
-  const bgClass = color === "white" ? "bg-white" : "bg-blue-600";
 
   return (
-    <div className="flex items-center gap-1.5" aria-hidden="true">
-      {heights.map((heightClass, index) => (
-        <span
-          key={index}
-          style={active ? { animationDelay: delays[index] } : undefined}
-          className={`w-1.5 rounded-full ${bgClass} ${heightClass} ${
-            active ? "animate-voice-bar" : "opacity-30 scale-y-50"
-          } transition-opacity`}
-        />
-      ))}
+    <div className="flex h-8 items-center gap-1.5" aria-hidden="true">
+      {baseMultipliers.map((mult, index) => {
+        if (isRecording) {
+          const dynamicHeight = Math.max(
+            8,
+            Math.min(32, Math.round((0.2 + audioLevel * 0.9) * 28 * mult))
+          );
+          return (
+            <span
+              key={index}
+              style={{ height: `${dynamicHeight}px` }}
+              className="w-1.5 rounded-full bg-red-500 transition-[height] duration-75"
+            />
+          );
+        }
+
+        return (
+          <span
+            key={index}
+            style={isSpeaking ? { animationDelay: delays[index] } : undefined}
+            className={`w-1.5 rounded-full bg-blue-600 ${
+              index === 2
+                ? "h-8"
+                : index === 1 || index === 3
+                  ? "h-5"
+                  : "h-3"
+            } ${
+              isSpeaking ? "animate-voice-bar" : "scale-y-50 opacity-30"
+            } transition-opacity`}
+          />
+        );
+      })}
     </div>
   );
 }
@@ -110,7 +136,7 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
   ]);
   const [latestEvaluation, setLatestEvaluation] =
     useState<TutorEvaluationResponse | null>(null);
-  const [autoSend, setAutoSend] = useState(true);
+  const [autoStopSilence, setAutoStopSilence] = useState(true);
   const [manualDraft, setManualDraft] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -118,9 +144,10 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
 
   const {
     isSpeaking,
-    voices,
-    selectedVoice,
-    setSelectedVoice,
+    isLoadingAudio,
+    neuralVoices,
+    selectedNeuralVoiceId,
+    setSelectedNeuralVoiceId,
     rate,
     setRate,
     speak,
@@ -128,15 +155,22 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
   } = useSpeechSynthesis();
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
-  const submitTurnRef = useRef<(spokenText: string) => Promise<void>>(
-    async () => {}
-  );
-  const resetTranscriptRef = useRef<() => void>(() => {});
+  const messagesRef = useRef<ConversationMessage[]>(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
-  const submitTurn = useCallback(
-    async (spokenText: string) => {
-      const cleaned = spokenText.trim();
-      if (!cleaned || isSubmitting) {
+  const sendToTutorApi = useCallback(
+    async (input: {
+      transcript?: string;
+      audio?: RecordedAudioPayload;
+    }) => {
+      if (isSubmitting) {
+        return;
+      }
+
+      const textTrimmed = input.transcript?.trim() ?? "";
+      if (!textTrimmed && !input.audio) {
         return;
       }
 
@@ -144,27 +178,39 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
       setIsSubmitting(true);
       cancelSpeech();
 
+      const pendingUserId = makeId();
       const userMessage: ConversationMessage = {
-        id: makeId(),
+        id: pendingUserId,
         role: "user",
-        text: cleaned,
+        text: textTrimmed || "Menganalisis rekaman suara...",
         timestamp: new Date().toISOString(),
+        isPendingTranscript: Boolean(input.audio),
       };
 
-      const historyPayload: ChatHistoryItem[] = messages.map((msg) => ({
-        role: msg.role,
-        text: msg.text,
-      }));
+      const historyPayload: ChatHistoryItem[] = messagesRef.current
+        .filter((msg) => !msg.isPendingTranscript)
+        .map((msg) => ({
+          role: msg.role,
+          text: msg.text,
+        }));
 
       setMessages((prev) => [...prev, userMessage]);
-      setManualDraft("");
+      if (textTrimmed) {
+        setManualDraft("");
+      }
 
       try {
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            transcript: cleaned,
+            ...(textTrimmed ? { transcript: textTrimmed } : {}),
+            ...(input.audio
+              ? {
+                  audioBase64: input.audio.base64,
+                  audioMimeType: input.audio.mimeType,
+                }
+              : {}),
             history: historyPayload,
             mode,
             cefrLevel,
@@ -180,26 +226,43 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
             "error" in data && data.error
               ? data.error
               : "Gagal mendapatkan respons dari pelatih AI.";
+          setMessages((prev) =>
+            prev.filter((msg) => msg.id !== pendingUserId)
+          );
           setApiError(message);
           return;
         }
 
         const evaluation = data as TutorEvaluationResponse;
+        const resolvedUserText =
+          evaluation.user_transcript?.trim() || textTrimmed || "(Rekaman suara)";
+
         const assistantMessage: ConversationMessage = {
           id: makeId(),
           role: "assistant",
           text: evaluation.reply_text,
           timestamp: new Date().toISOString(),
           evaluation,
-          userSourceText: cleaned,
+          userSourceText: resolvedUserText,
         };
 
-        setMessages((prev) => [...prev, assistantMessage]);
+        setMessages((prev) => [
+          ...prev.map((msg) =>
+            msg.id === pendingUserId
+              ? {
+                  ...msg,
+                  text: resolvedUserText,
+                  isPendingTranscript: false,
+                }
+              : msg
+          ),
+          assistantMessage,
+        ]);
         setLatestEvaluation(evaluation);
 
         if (evaluation.has_errors && evaluation.corrected_sentence) {
           saveMistakeItem({
-            original: cleaned,
+            original: resolvedUserText,
             corrected: evaluation.corrected_sentence,
             explanation: evaluation.grammar_explanation,
             mode,
@@ -207,8 +270,11 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
           });
         }
 
-        speak(evaluation.reply_text);
+        speak(evaluation.reply_text, { mode });
       } catch (err) {
+        setMessages((prev) =>
+          prev.filter((msg) => msg.id !== pendingUserId)
+        );
         setApiError(
           err instanceof Error
             ? err.message
@@ -218,40 +284,34 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
         setIsSubmitting(false);
       }
     },
-    [cancelSpeech, cefrLevel, isSubmitting, messages, mode, speak]
+    [cancelSpeech, cefrLevel, isSubmitting, mode, speak]
   );
 
+  const sendToTutorApiRef = useRef(sendToTutorApi);
   useEffect(() => {
-    submitTurnRef.current = submitTurn;
-  }, [submitTurn]);
+    sendToTutorApiRef.current = sendToTutorApi;
+  }, [sendToTutorApi]);
 
-  const handleSpeechEnd = useCallback(
-    (finalTranscript: string) => {
-      if (autoSend) {
-        resetTranscriptRef.current();
-        void submitTurnRef.current(finalTranscript);
-      } else {
-        setManualDraft(finalTranscript);
-        resetTranscriptRef.current();
-      }
+  const handleRecordingComplete = useCallback(
+    (payload: RecordedAudioPayload) => {
+      void sendToTutorApiRef.current({ audio: payload });
     },
-    [autoSend]
+    []
   );
 
   const {
-    isListening,
-    transcript,
-    interimTranscript,
-    isSupported: isSpeechSupported,
-    error: speechError,
-    startListening,
-    stopListening,
-    resetTranscript,
-  } = useSpeechRecognition({ onSpeechEnd: handleSpeechEnd });
-
-  useEffect(() => {
-    resetTranscriptRef.current = resetTranscript;
-  }, [resetTranscript]);
+    isRecording,
+    isSupported: isRecorderSupported,
+    audioLevel,
+    durationMs,
+    error: recorderError,
+    startRecording,
+    stopRecording,
+    cancelRecording,
+  } = useVoiceRecorder({
+    autoStopOnSilence: autoStopSilence,
+    onRecordingComplete: handleRecordingComplete,
+  });
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -262,14 +322,14 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
       return;
     }
 
-    if (isListening) {
-      stopListening();
+    if (isRecording) {
+      stopRecording();
       return;
     }
 
     cancelSpeech();
     setApiError(null);
-    startListening();
+    void startRecording();
   };
 
   const handleLevelChange = (nextLevel: CEFRLevel) => {
@@ -283,7 +343,7 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
 
   const handleResetSession = () => {
     cancelSpeech();
-    resetTranscript();
+    cancelRecording();
     setMessages([
       {
         id: "starter-prompt",
@@ -297,7 +357,7 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
     setManualDraft("");
   };
 
-  const livePreview = [transcript, interimTranscript].filter(Boolean).join(" ");
+  const secondsElapsed = Math.floor(durationMs / 1000);
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-slate-900">
@@ -364,26 +424,20 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
               ))}
             </div>
 
-            {voices.length > 0 && (
-              <select
-                aria-label="Pilih suara bahasa Inggris"
-                value={selectedVoice?.name ?? ""}
-                onChange={(e) => {
-                  const found =
-                    voices.find((v) => v.name === e.target.value) ?? null;
-                  setSelectedVoice(found);
-                }}
-                className="max-w-[165px] truncate rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
-              >
-                {voices.map((voice) => (
-                  <option key={voice.name} value={voice.name}>
-                    {voice.name} ({voice.lang})
-                  </option>
-                ))}
-              </select>
-            )}
+            <select
+              aria-label="Pilih karakter suara bilingual AI"
+              value={selectedNeuralVoiceId}
+              onChange={(e) => setSelectedNeuralVoiceId(e.target.value)}
+              className="max-w-[190px] truncate rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:outline-none"
+            >
+              {neuralVoices.map((voice) => (
+                <option key={voice.id} value={voice.id}>
+                  {voice.label}
+                </option>
+              ))}
+            </select>
 
-            {isSpeaking && (
+            {(isSpeaking || isLoadingAudio) && (
               <button
                 type="button"
                 onClick={cancelSpeech}
@@ -407,7 +461,7 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
 
       <main className="mx-auto grid w-full max-w-6xl flex-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[1.15fr_0.85fr]">
         <section className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white">
-          <div className="border-b border-slate-200/80 bg-slate-50/70 px-5 py-3 rounded-t-3xl">
+          <div className="border-b border-slate-200/80 bg-slate-50/70 px-5 py-3.5 rounded-t-3xl">
             <p className="text-sm text-slate-600">{modeConfig.starterHint}</p>
           </div>
 
@@ -422,7 +476,9 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
                   <div
                     className={`max-w-[88%] rounded-2xl px-4.5 py-3.5 text-[15px] leading-relaxed sm:text-base ${
                       isUser
-                        ? "bg-blue-600 text-white"
+                        ? msg.isPendingTranscript
+                          ? "bg-blue-500/80 text-white italic"
+                          : "bg-blue-600 text-white"
                         : "border border-slate-200 bg-slate-50 text-slate-900"
                     }`}
                   >
@@ -432,7 +488,7 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
                       <div className="mt-3 flex items-center justify-between gap-3 border-t border-slate-200/80 pt-2.5">
                         <button
                           type="button"
-                          onClick={() => speak(msg.text)}
+                          onClick={() => speak(msg.text, { mode })}
                           className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700"
                         >
                           <Volume2 className="h-4 w-4" />
@@ -455,7 +511,7 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
               <div className="flex justify-start">
                 <div className="inline-flex items-center gap-2.5 rounded-2xl border border-slate-200 bg-slate-50 px-4.5 py-3.5 text-sm font-medium text-slate-600">
                   <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-                  <span>Pelatih AI sedang menganalisis ucapanmu...</span>
+                  <span>Pelatih AI sedang mendengarkan &amp; menilai...</span>
                 </div>
               </div>
             )}
@@ -464,79 +520,91 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
           </div>
 
           <div className="space-y-4 rounded-b-3xl border-t border-slate-200 bg-slate-50/80 p-5 sm:p-6">
-            {(apiError || speechError) && (
+            {(apiError || recorderError) && (
               <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                <span>{apiError ?? speechError}</span>
+                <span>{apiError ?? recorderError}</span>
               </div>
             )}
 
-            {isListening && (
-              <div className="rounded-2xl border border-blue-200 bg-white p-4">
-                <div className="flex items-center justify-between text-xs font-semibold text-blue-600">
-                  <span>Mendengarkan bahasa Inggris (en-US)...</span>
-                  <VoiceWaveform active={true} color="blue" />
+            {isRecording && (
+              <div className="rounded-2xl border border-red-200 bg-white p-4">
+                <div className="flex items-center justify-between text-xs font-semibold text-red-600">
+                  <span>
+                    Merekam suara (ID / EN campur bebas) · {secondsElapsed}d
+                  </span>
+                  <span>
+                    {autoStopSilence
+                      ? "Berhenti otomatis saat jeda"
+                      : "Ketuk mic untuk kirim"}
+                  </span>
                 </div>
-                <p className="mt-2 min-h-[24px] text-[15px] text-slate-800">
-                  {livePreview || (
-                    <span className="text-slate-400">
-                      Bicara santai saja — berhenti sejenak setelah kalimatmu
-                      selesai.
-                    </span>
-                  )}
+                <p className="mt-1.5 text-sm text-slate-600">
+                  Silakan bicara dalam bahasa Inggris, bahasa Indonesia, atau
+                  campuran keduanya.
                 </p>
               </div>
             )}
 
             <div className="flex flex-col items-center gap-3.5">
               <div className="flex items-center gap-5">
-                <VoiceWaveform active={isListening || isSpeaking} color="blue" />
+                <VoiceWaveform
+                  isRecording={isRecording}
+                  isSpeaking={isSpeaking}
+                  audioLevel={audioLevel}
+                />
 
                 <button
                   type="button"
                   onClick={handleMicToggle}
-                  disabled={isSubmitting || !isSpeechSupported}
+                  disabled={isSubmitting || !isRecorderSupported}
                   aria-label={
-                    isListening ? "Berhenti merekam" : "Mulai berbicara"
+                    isRecording ? "Selesai merekam" : "Mulai rekam suara"
                   }
                   className={`flex h-16 w-16 items-center justify-center rounded-full transition-all focus:outline-none focus:ring-4 focus:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-50 ${
-                    isListening
+                    isRecording
                       ? "scale-105 bg-red-600 text-white shadow-md"
                       : "bg-blue-600 text-white shadow-sm hover:bg-blue-700"
                   }`}
                 >
                   {isSubmitting ? (
                     <Loader2 className="h-7 w-7 animate-spin" />
-                  ) : isListening ? (
+                  ) : isRecording ? (
                     <MicOff className="h-7 w-7" />
                   ) : (
                     <Mic className="h-7 w-7" />
                   )}
                 </button>
 
-                <VoiceWaveform active={isListening || isSpeaking} color="blue" />
+                <VoiceWaveform
+                  isRecording={isRecording}
+                  isSpeaking={isSpeaking}
+                  audioLevel={audioLevel}
+                />
               </div>
 
               <div className="flex flex-wrap items-center justify-center gap-3 text-sm text-slate-600">
                 <span className="font-medium">
-                  {!isSpeechSupported
-                    ? "Browser ini belum mendukung pengenalan suara — gunakan kolom ketik di bawah"
-                    : isListening
-                      ? "Ketuk mikrofon untuk berhenti"
-                      : isSpeaking
-                        ? "Pelatih AI sedang berbicara..."
-                        : "Ketuk mikrofon untuk mulai bicara (English)"}
+                  {!isRecorderSupported
+                    ? "Mikrofon tidak tersedia — gunakan kolom ketik di bawah"
+                    : isRecording
+                      ? "Sedang merekam... ketuk untuk kirim sekarang"
+                      : isLoadingAudio
+                        ? "Menyiapkan suara pelatih..."
+                        : isSpeaking
+                          ? "Pelatih AI sedang berbicara..."
+                          : "Ketuk mikrofon — bebas bicara Indo / English / campur"}
                 </span>
 
-                {isSpeechSupported && (
+                {isRecorderSupported && (
                   <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700">
                     <input
                       type="checkbox"
-                      checked={autoSend}
-                      onChange={(e) => setAutoSend(e.target.checked)}
+                      checked={autoStopSilence}
+                      onChange={(e) => setAutoStopSilence(e.target.checked)}
                       className="accent-blue-600"
                     />
-                    <span>Kirim otomatis</span>
+                    <span>Jeda otomatis</span>
                   </label>
                 )}
               </div>
@@ -545,7 +613,7 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void submitTurn(manualDraft);
+                void sendToTutorApi({ transcript: manualDraft });
               }}
               className="flex items-center gap-2.5"
             >
@@ -553,18 +621,14 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
                 type="text"
                 value={manualDraft}
                 onChange={(e) => setManualDraft(e.target.value)}
-                placeholder={
-                  isSpeechSupported
-                    ? "Atau ketik / perbaiki kalimat bahasa Inggrismu di sini..."
-                    : "Ketik jawaban bahasa Inggrismu di sini..."
-                }
-                disabled={isSubmitting}
+                placeholder="Atau ketik (bisa Indo / English / campur) di sini..."
+                disabled={isSubmitting || isRecording}
                 className="flex-1 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none sm:text-[15px]"
               />
               <button
                 type="submit"
-                disabled={isSubmitting || !manualDraft.trim()}
-                aria-label="Kirim kalimat"
+                disabled={isSubmitting || isRecording || !manualDraft.trim()}
+                aria-label="Kirim pesan"
                 className="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Send className="h-4 w-4" />
@@ -606,9 +670,9 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
                   Siap mendengarkan kamu
                 </p>
                 <p className="mt-1.5 text-sm leading-relaxed text-slate-500">
-                  Putar suara pembuka di sebelah kiri atau ketuk mikrofon untuk
-                  mulai berbicara dalam bahasa Inggris. Evaluasi langsung akan
-                  muncul di sini.
+                  Putar suara pembuka atau ketuk mikrofon. Kamu bebas bicara
+                  bahasa Inggris, bertanya dalam bahasa Indonesia, atau campur
+                  keduanya.
                 </p>
               </div>
             ) : (
@@ -634,7 +698,9 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
                         <button
                           type="button"
                           onClick={() =>
-                            speak(latestEvaluation.corrected_sentence ?? "")
+                            speak(latestEvaluation.corrected_sentence ?? "", {
+                              mode,
+                            })
                           }
                           aria-label="Dengarkan kalimat yang diperbaiki"
                           className="shrink-0 rounded-xl border border-blue-200 bg-white p-2 text-blue-600 hover:bg-blue-50"
@@ -681,7 +747,7 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
                             </div>
                             <button
                               type="button"
-                              onClick={() => speak(item.word)}
+                              onClick={() => speak(item.word, { mode })}
                               aria-label={`Dengarkan kata ${item.word}`}
                               className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:border-blue-300 hover:text-blue-600"
                             >
@@ -765,7 +831,7 @@ function TutorRoomContent({ mode }: { mode: TrainingMode }) {
         mode={mode}
         cefrLevel={cefrLevel}
         messages={messages}
-        onSpeak={speak}
+        onSpeak={(text) => speak(text, { mode })}
         onResetSession={handleResetSession}
       />
     </div>

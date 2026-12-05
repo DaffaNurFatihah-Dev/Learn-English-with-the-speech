@@ -1,17 +1,18 @@
 # FluentVoice — Tutor AI Berbicara Bahasa Inggris (PWA)
 
-Aplikasi Progressive Web App (PWA) gratis untuk membantu pembelajar Indonesia berlatih berbicara bahasa Inggris secara langsung dengan umpan balik tata bahasa, pelafalan IPA, dan bank kosakata lokal.
+Aplikasi Progressive Web App (PWA) gratis untuk pembelajar Indonesia berlatih berbicara bahasa Inggris secara bilingual (mendukung input suara campuran Indonesia–Inggris dan suara balasan Multilingual Neural dalam satu karakter suara).
 
 ## Fitur Utama
 
-- **100% Antarmuka Bahasa Indonesia**: Seluruh navigasi, penjelasan tata bahasa, arti kosakata, dan tips pelafalan dirancang untuk pembelajar Indonesia.
-- **Arsitektur Hemat Biaya (Zero-Cost)**: Menggunakan Web Speech API bawaan browser (`SpeechRecognition` & `speechSynthesis`) dan penyimpanan lokal `localStorage`, hanya memanggil Gemini API (`gemini-4-hydrogen`) untuk evaluasi percakapan.
-- **4 Mode Latihan Terstruktur**:
-  1. **Lab Shadowing & Pelafalan** — Melatih ritme, intonasi, dan konsonan akhir.
-  2. **Roleplay Situasi Harian** — Simulasi percakapan nyata dan respons spontan.
-  3. **Debat Teknis & Akademik** — Menyusun argumen logis di bawah tekanan.
-  4. **Nuansa, Idiom & Kefasihan Native** — Mengubah kalimat kaku menjadi ungkapan alami level C1–C2.
-- **Kalibrasi CEFR (`A1`–`C2`)** & **Bank Kosakata / Catatan Koreksi** lokal.
+- **100% Antarmuka Bahasa Indonesia**: Seluruh navigasi, penjelasan tata bahasa, arti kosakata, dan tips pelafalan IPA disusun khusus untuk pembelajar Indonesia.
+- **Input Suara Bilingual (`MediaRecorder` → `gemini-3.5-flash-lite`)**: Bebas berbicara dalam bahasa Inggris, bahasa Indonesia, atau campuran (*code-switching*), lengkap dengan deteksi jeda otomatis (*silence detection*) dan evaluasi pelafalan langsung dari audio.
+- **Output Suara Bilingual dalam 1 Karakter (`MultilingualNeural` via `/api/tts`)**: Menggunakan `@andresaya/edge-tts` (`Emma`, `Andrew`, `Ava`, `Brian`) sehingga 1 suara yang sama fasih melafalkan bahasa Inggris dan bahasa Indonesia secara bergantian tanpa memakai kuota Gemini API (dengan fallback otomatis ke `window.speechSynthesis`).
+- **4 Mode Latihan Terstruktur & Kalibrasi CEFR (`A1`–`C2`)**:
+  1. **Lab Shadowing & Pelafalan**
+  2. **Roleplay Situasi Harian**
+  3. **Debat Teknis & Akademik**
+  4. **Nuansa, Idiom & Kefasihan Native**
+- **Bank Kosakata & Catatan Koreksi Lokal (`localStorage`)** untuk latihan aktif tanpa biaya database.
 
 ## Cara Menjalankan di Lokal
 
@@ -19,7 +20,7 @@ Aplikasi Progressive Web App (PWA) gratis untuk membantu pembelajar Indonesia be
    ```bash
    npm install
    ```
-2. Salin `.env.example` menjadi `.env.local`, lalu isi API key gratis dari Google AI Studio:
+2. Salin `.env.example` menjadi `.env.local` (atau `.env`), lalu isi API key gratis dari Google AI Studio:
    ```env
    GEMINI_API_KEY=api_key_google_ai_studio_kamu
    ```

@@ -15,6 +15,7 @@ export interface VocabItem {
 }
 
 export interface TutorEvaluationResponse {
+  user_transcript?: string;
   reply_text: string;
   has_errors: boolean;
   corrected_sentence: string | null;
@@ -30,7 +31,9 @@ export interface ChatHistoryItem {
 }
 
 export interface ChatRequestPayload {
-  transcript: string;
+  transcript?: string;
+  audioBase64?: string;
+  audioMimeType?: string;
   history: ChatHistoryItem[];
   mode: TrainingMode;
   cefrLevel: CEFRLevel;
@@ -60,4 +63,5 @@ export interface ConversationMessage {
   timestamp: string;
   evaluation?: TutorEvaluationResponse;
   userSourceText?: string;
+  isPendingTranscript?: boolean;
 }

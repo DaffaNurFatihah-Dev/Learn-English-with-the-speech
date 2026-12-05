@@ -9,6 +9,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@andresaya/edge-tts": "^1.9.1",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/poppins": "^5.3.0",
     "@google/genai": "^3.7.0",
