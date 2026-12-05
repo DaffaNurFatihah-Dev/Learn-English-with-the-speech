@@ -1,36 +1,30 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# FluentVoice — Tutor AI Berbicara Bahasa Inggris (PWA)
 
-## Getting Started
+Aplikasi Progressive Web App (PWA) gratis untuk membantu pembelajar Indonesia berlatih berbicara bahasa Inggris secara langsung dengan umpan balik tata bahasa, pelafalan IPA, dan bank kosakata lokal.
 
-First, run the development server:
+## Fitur Utama
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+- **100% Antarmuka Bahasa Indonesia**: Seluruh navigasi, penjelasan tata bahasa, arti kosakata, dan tips pelafalan dirancang untuk pembelajar Indonesia.
+- **Arsitektur Hemat Biaya (Zero-Cost)**: Menggunakan Web Speech API bawaan browser (`SpeechRecognition` & `speechSynthesis`) dan penyimpanan lokal `localStorage`, hanya memanggil Gemini API (`gemini-4-hydrogen`) untuk evaluasi percakapan.
+- **4 Mode Latihan Terstruktur**:
+  1. **Lab Shadowing & Pelafalan** — Melatih ritme, intonasi, dan konsonan akhir.
+  2. **Roleplay Situasi Harian** — Simulasi percakapan nyata dan respons spontan.
+  3. **Debat Teknis & Akademik** — Menyusun argumen logis di bawah tekanan.
+  4. **Nuansa, Idiom & Kefasihan Native** — Mengubah kalimat kaku menjadi ungkapan alami level C1–C2.
+- **Kalibrasi CEFR (`A1`–`C2`)** & **Bank Kosakata / Catatan Koreksi** lokal.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Cara Menjalankan di Lokal
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Masuk ke folder proyek dan pasang dependensi:
+   ```bash
+   npm install
+   ```
+2. Salin `.env.example` menjadi `.env.local`, lalu isi API key gratis dari Google AI Studio:
+   ```env
+   GEMINI_API_KEY=api_key_google_ai_studio_kamu
+   ```
+3. Jalankan server pengembangan:
+   ```bash
+   npm run dev
+   ```
+4. Buka `http://localhost:3000` menggunakan Google Chrome atau Microsoft Edge untuk dukungan mikrofon penuh.
