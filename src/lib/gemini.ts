@@ -8,7 +8,7 @@ import type {
   TutorEvaluationResponse,
 } from "@/types/tutor";
 
-export const GEMINI_MODEL = "gemini-4-hydrogen";
+export const GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 const tutorResponseSchema: Schema = {
   type: Type.OBJECT,
